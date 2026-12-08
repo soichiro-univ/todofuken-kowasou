@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>準備 | 都道府県を壊そう！</title>
+<style>
+body{margin:0;background:#0b1a36;color:#fff;font-family:"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;line-height:1.7}
+main{max-width:640px;margin:0 auto;padding:32px 22px 60px}
+h1{font-size:26px;margin:0 0 6px}
+p{margin:8px 0;color:#dfe7f5}
+.card{background:#13284f;border:1px solid #34486e;padding:18px 20px;margin:18px 0}
+.big{font-size:40px;font-weight:900}
+.bar{height:14px;background:#2c3e60;margin:10px 0}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff2a00,#ffb000);transition:width .2s}
+button,a.btn{display:inline-block;font:700 18px inherit;font-family:inherit;padding:14px 20px;margin:6px 8px 6px 0;border:0;cursor:pointer;text-decoration:none}
+.go{background:#e8343f;color:#fff}.sub{background:#2c3e60;color:#fff}.back{background:#fff;color:#0b1a36}
+button:disabled{opacity:.5}
+.ok{color:#8fcf6b;font-weight:900}.ng{color:#ff8a80;font-weight:900}
+small{color:#9fb3d6}
+ul{padding-left:20px;margin:6px 0}
+</style>
+</head>
+<body>
+<main>
+  <h1>準備画面</h1>
+  <p>47県ぶんの動画を、このiPadに保存します。保存しておくと、<b>会場でネットがつながらなくても</b>動画が流れます。</p>
+
+  <div class="card">
+    <div>保存済みの動画</div>
+    <div class="big"><span id="done">-</span> / 47</div>
+    <div class="bar"><i id="bar"></i></div>
+    <div id="msg"><small>確認中…</small></div>
+  </div>
+
+  <button class="go" id="dl" type="button">動画をすべて保存する（約<span id="mb">-</span>MB）</button>
+  <a class="btn back" href="index.html">展示画面にもどる</a>
+
+  <div class="card">
+    <div>チェック</div>
+    <ul id="checks"></ul>
+  </div>
+
+  <p><small>・Wi-Fiにつないだ状態で行ってください（数分かかります）。途中で止まったら、もう一度ボタンを押せば続きから保存します。<br>
+  ・ホーム画面に追加したアプリから使う場合は、<b>そのアプリの中で</b>この画面を開いて保存してください（Safariとホーム画面のアプリは保存場所が別です）。<br>
+  ・この画面は、展示画面の左上「都道府県を壊そう！」を3秒長押しで開けます。</small></p>
+  <button class="sub" id="clear" type="button">保存した動画を消す</button>
+</main>
+<script src="js/videos.js"></script>
+<script>
+(function () {
+  var files = Object.keys(VIDEO_FILES).map(function (k) { return 'videos/' + VIDEO_FILES[k]; });
+  var $ = function (id) { return document.getElementById(id); };
+  $('mb').textContent = Math.round(VIDEO_TOTAL_BYTES / 1e6);
+  var ok = 'caches' in window && 'serviceWorker' in navigator && /^https?:/.test(location.protocol);
+
+  function abs(f) { return new URL(f, location.href).href; }
+  function count() {
+    if (!ok) return Promise.resolve(0);
+    return caches.open('kowasou-videos').then(function (c) {
+      return Promise.all(files.map(function (f) { return c.match(abs(f)).then(function (r) { return !!r; }); }));
+    }).then(function (a) { return a.filter(Boolean).length; });
+  }
+  function show(n, note) {
+    $('done').textContent = n; $('bar').style.width = (n / files.length * 100) + '%';
+    $('msg').innerHTML = note || (n === files.length ? '<span class="ok">✓ 準備完了。ネットがなくても全県の動画が流れます</span>' : '<small>まだ保存していない動画があります</small>');
+  }
+  function checks() {
+    var li = [];
+    li.push(ok ? '<li class="ok">オフライン保存：使えます</li>' : '<li class="ng">オフライン保存：使えません（https のURLで開いてください）</li>');
+    var sa = window.navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+    li.push(sa ? '<li class="ok">ホーム画面のアプリとして起動中</li>' : '<li>Safariで開いています（ホーム画面に追加すると全画面で使えます）</li>');
+    if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(function (e) {
+      $('checks').insertAdjacentHTML('beforeend', '<li>この端末で使える保存容量：約' + Math.round((e.quota || 0) / 1e9 * 10) / 10 + 'GB（使用中 ' + Math.round((e.usage || 0) / 1e6) + 'MB）</li>');
+    });
+    $('checks').innerHTML = li.join('');
+  }
+  if (ok) navigator.serviceWorker.register('sw.js').catch(function () {});
+  checks(); count().then(function (n) { show(n); });
+
+  $('dl').addEventListener('click', function () {
+    if (!ok) { alert('この開き方ではオフライン保存が使えません。https のURLで開いてください。'); return; }
+    $('dl').disabled = true;
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+    caches.open('kowasou-videos').then(function (c) {
+      var i = 0, failed = 0;
+      function next() {
+        if (i >= files.length) {
+          return count().then(function (n) { show(n, failed ? '<span class="ng">' + failed + '本の保存に失敗しました。もう一度ボタンを押してください</span>' : null); $('dl').disabled = false; });
+        }
+        var f = abs(files[i++]);
+        return c.match(f).then(function (hit) {
+          if (hit) return;
+          return fetch(f, { cache: 'no-store' }).then(function (res) {
+            if (!res.ok) throw new Error(res.status);
+            return c.put(f, res);
+          }).catch(function () { failed++; });
+        }).then(function () { return count(); }).then(function (n) { show(n, '<small>保存中… ' + files[i - 1].replace('videos/', '') + '</small>'); return next(); });
+      }
+      return next();
+    });
+  });
+  $('clear').addEventListener('click', function () {
+    if (!confirm('保存した動画を消しますか？')) return;
+    caches.delete('kowasou-videos').then(function () { show(0); });
+  });
+})();
+</script>
+</body>
+</html>
